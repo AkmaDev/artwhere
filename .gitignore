@@ -10,3 +10,6 @@ next-env.d.ts
 public/maplibre
 
 .vercel
+
+# Fichiers locaux de la CLI Supabase
+supabase/.temp/
