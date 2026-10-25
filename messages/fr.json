@@ -201,7 +201,9 @@
     "allSeenTitle": "Tu as tout vu",
     "allSeenText": "Plus d'événement à te proposer pour ces dates. Élargis la recherche ou parcours la liste.",
     "widen": "Élargir à la semaine",
-    "seeList": "Voir en liste"
+    "seeList": "Voir en liste",
+    "undo": "Revenir à la carte précédente",
+    "undoLast": "Revenir à la dernière carte"
   },  "venue": {
     "upcoming": "{count, plural, =0 {Aucune date à venir} one {1 date à venir} other {# dates à venir}}",
     "follow": "Suivre",

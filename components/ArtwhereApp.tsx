@@ -61,6 +61,8 @@ const MapView = dynamic(() => import("./MapView"), { ssr: false });
 
 type Screen = "explore" | "favs" | "alerts";
 type View = "cards" | "list" | "map";
+type SwipeStep = { e: EventItem; dir: SwipeDir; taste: TasteScores | null; addedFav: boolean; inviteIn: number | null };
+const UNDO_MAX = 10;
 type NotifPrompt = { seen: boolean; decision: "granted" | "denied" | "later" | null };
 type ProfileUi ={ kind: "invite"; variant: "invite" | "edit" } | { kind: "flow"; editing: boolean };
 type HomeFilter ={ kind: "shortcut"; id: ShortcutId } | { kind: "cat"; id: CategoryId } | { kind: "urgent" };
@@ -90,6 +92,9 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
   const [hintSeen, setHintSeen] = useStored("cardsHintSeen", false);
   // Invitation au profil en carte : compte à rebours de cartes après le 1er « Garder » (null = pas due).
   const [inviteIn, setInviteIn] = useState<number | null>(null);
+  // « ↺ » : derniers gestes de la session, pour les annuler (score, carte vue, favori, invitation).
+  const [history, setHistory] = useState<SwipeStep[]>([]);
+  const [returned, setReturned] = useState<{ id: string; dir: SwipeDir } | null>(null);
   const [bannerHidden, setBannerHidden] = useStored("bannerHidden", false);
   const [recent, setRecent] = useStored<Area[]>("recentAreas", []);
   const [areaCounts, setAreaCounts] = useStored<Record<string, number>>("areaCounts", {});
@@ -569,9 +574,15 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
       .filter((r) => r.events.length),
     tasteOut,
   );
-  const deck = view === "cards" && pool ? orderDeck(pool, { favIds: new Set(favIds), seen: new Set(seen), scores: tasteOut, prefCats: prefs.cats, limit: 2 }) : [];
+  const ordered = view === "cards" && pool ? orderDeck(pool, { favIds: new Set(favIds), seen: new Set(seen), scores: tasteOut, prefCats: prefs.cats, limit: 2 }) : [];
+  // Carte ramenée par « ↺ » : remise en tête, quel que soit l'ordre recalculé.
+  const back = returned && !seen.includes(returned.id) ? (pool?.find((e) => e.id === returned.id) ?? null) : null;
+  const deck = back ? [back, ...ordered.filter((e) => e.id !== back.id)].slice(0, 2) : ordered;
   const deckState = poolError && !pool ? "error" : pool ? "ready" : "loading";
   const onSwipe = (e: EventItem, dir: SwipeDir) => {
+    const addedFav = dir === "keep" && !favs[e.id];
+    setHistory((h) => [...h, { e, dir, taste, addedFav, inviteIn }].slice(-UNDO_MAX));
+    setReturned(null);
     setSeen((s) => addSeen(s, e.id));
     setTaste((s) => recordSwipe(s ?? {}, e.categories, dir));
     setHintSeen(true);
@@ -581,6 +592,16 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
       // 1er favori (ou 3e après « Plus tard ») : l'invitation arrive en carte, 3 cartes plus loin, sans couper le geste.
       if (inviteIn === null && profileReady && promptReady && shouldInvite(prompt, profile, favIds.length + 1)) setInviteIn(3);
     }
+  };
+  const undo = () => {
+    const last = history.at(-1);
+    if (!last) return;
+    setHistory(history.slice(0, -1));
+    setSeen((s) => s.filter((id) => id !== last.e.id));
+    setTaste(last.taste);
+    if (last.addedFav && favs[last.e.id]) toggleFav(last.e, true);
+    setInviteIn(last.inviteIn);
+    setReturned({ id: last.e.id, dir: last.dir });
   };
   const inviteLater = () => {
     setPrompt((p) => deferInvite(p, favIds.length));
@@ -754,6 +775,9 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
                   onSeeList={() => setView("list")}
                   onInviteLater={inviteLater}
                   onInviteStart={inviteStart}
+                  canUndo={history.length > 0}
+                  onUndo={undo}
+                  enterFrom={back && deck[0]?.id === back.id ? returned!.dir : null}
                 />
               )
             ) : view === "list" ? (

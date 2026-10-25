@@ -1,6 +1,6 @@
 "use client";
 
-import { useImperativeHandle, useRef, type Ref } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { km } from "@/lib/format";
 import { getNeighborhood, joinDots } from "@/lib/neighborhood";
@@ -22,11 +22,13 @@ interface Props {
   e: EventItem;
   onDecide: (dir: SwipeDir) => void;
   onTap: () => void;
+  /** Carte ramenée par « ↺ » : elle revient du côté où elle était partie. */
+  enterFrom?: SwipeDir | null;
   ref?: Ref<SwipeHandle>;
 }
 
 // Carte du dessus. Le geste écrit directement le transform (pas de re-rendu React pendant le glissement).
-export function SwipeCard({ e, onDecide, onTap, ref }: Props) {
+export function SwipeCard({ e, onDecide, onTap, enterFrom = null, ref }: Props) {
   const t = useTranslations("qm");
   const tcat = useTranslations("categories");
   const locale = useLocale();
@@ -64,6 +66,26 @@ export function SwipeCard({ e, onDecide, onTap, ref }: Props) {
   };
   useImperativeHandle(ref, () => ({ fly }));
 
+  // Retour d'une carte : part de l'extérieur (sans transition), puis revient au centre.
+  useLayoutEffect(() => {
+    const el = card.current;
+    if (!enterFrom || !el) return;
+    if (reduced()) {
+      el.style.opacity = "0";
+      void el.offsetWidth;
+      el.style.transition = "opacity 120ms linear";
+      el.style.opacity = "1";
+      return;
+    }
+    paint(enterFrom === "keep" ? OUT : -OUT, "none");
+    if (keep.current) keep.current.style.opacity = "0";
+    if (pass.current) pass.current.style.opacity = "0";
+    void el.offsetWidth;
+    el.style.transition = "transform 280ms cubic-bezier(.2,.8,.2,1)";
+    el.style.transform = "";
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const urgency = getUrgency(e);
   const where = joinDots([e.venueName, getNeighborhood(e), e.distanceKm != null ? km(e.distanceKm, locale) : null]);
 
@@ -100,7 +122,7 @@ export function SwipeCard({ e, onDecide, onTap, ref }: Props) {
         drag.current = null;
         paint(0, "transform 200ms ease-out");
       }}
-      className="absolute inset-0 flex cursor-grab touch-pan-y flex-col overflow-hidden rounded-[14px] border border-border bg-white shadow-[0_8px_28px_rgba(0,0,0,.18)] select-none motion-safe:animate-[qm-rise_200ms_ease-out]"
+      className={`absolute inset-0 flex cursor-grab touch-pan-y flex-col overflow-hidden rounded-[14px] border border-border bg-white shadow-[0_8px_28px_rgba(0,0,0,.18)] select-none ${enterFrom ? "" : "motion-safe:animate-[qm-rise_200ms_ease-out]"}`}
     >
       <div className="relative min-h-[180px] flex-1">
         <EventImage src={e.imageUrl} alt="" className="pointer-events-none h-full w-full" />

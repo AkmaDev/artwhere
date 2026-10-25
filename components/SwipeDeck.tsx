@@ -23,10 +23,15 @@ interface Props {
   onSeeList: () => void;
   onInviteLater: () => void;
   onInviteStart: () => void;
+  /** « ↺ » : ramène la carte précédente (historique de la session). */
+  canUndo: boolean;
+  onUndo: () => void;
+  /** Côté d'où revient la carte ramenée par « ↺ » (null pour une carte normale). */
+  enterFrom: SwipeDir | null;
 }
 
 // Vue Cartes d'Explorer (porte d'entrée de l'appli) : flux continu, l'ordre suit les goûts.
-export function SwipeDeck({ cards, state, invite, hint, paused, onSwipe, onOpen, onRetry, onWiden, onSeeList, onInviteLater, onInviteStart }: Props) {
+export function SwipeDeck({ cards, state, invite, hint, paused, onSwipe, onOpen, onRetry, onWiden, onSeeList, onInviteLater, onInviteStart, canUndo, onUndo, enterFrom }: Props) {
   const t = useTranslations("qm");
   const top = useRef<SwipeHandle>(null);
   const cur = cards[0];
@@ -42,15 +47,29 @@ export function SwipeDeck({ cards, state, invite, hint, paused, onSwipe, onOpen,
   }, [nextImg]);
 
   useEffect(() => {
-    if (paused || !active) return;
+    if (paused || state !== "ready") return;
     const onKey = (ev: KeyboardEvent) => {
       if (ev.target instanceof HTMLElement && ev.target.closest("input, textarea")) return;
-      if (ev.key === "ArrowLeft") top.current?.fly("pass");
-      else if (ev.key === "ArrowRight") top.current?.fly("keep");
+      if (active && ev.key === "ArrowLeft") top.current?.fly("pass");
+      else if (active && ev.key === "ArrowRight") top.current?.fly("keep");
+      else if (canUndo && ev.key === "Backspace") onUndo();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [paused, active]);
+  }, [paused, state, active, canUndo, onUndo]);
+
+  const undoButton = (
+    <button
+      type="button"
+      aria-label={t("undo")}
+      title={t("undo")}
+      disabled={!canUndo}
+      onClick={onUndo}
+      className="h-12 w-12 cursor-pointer rounded-full border-[1.5px] border-border-2 bg-white text-[20px] leading-none text-ink disabled:cursor-default disabled:opacity-35"
+    >
+      ↺
+    </button>
+  );
 
   const message = (title: string, text: string | null, actions: React.ReactNode) => (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
@@ -85,6 +104,11 @@ export function SwipeDeck({ cards, state, invite, hint, paused, onSwipe, onOpen,
         <button type="button" onClick={onSeeList} className={secondary}>
           {t("seeList")}
         </button>
+        {canUndo && (
+          <button type="button" onClick={onUndo} className={`${secondary} border-border-2`}>
+            ↺ {t("undoLast")}
+          </button>
+        )}
       </>
     ));
   }
@@ -107,18 +131,20 @@ export function SwipeDeck({ cards, state, invite, hint, paused, onSwipe, onOpen,
               e={cur}
               onDecide={(dir) => onSwipe(cur, dir)}
               onTap={() => onOpen(cur)}
+              enterFrom={enterFrom}
             />
           )
         )}
       </div>
       <div className="flex flex-none flex-col items-center gap-2 pt-3.5 pb-4">
         {hint && active && <span className="text-[13px] leading-tight text-muted">{t("hint")}</span>}
-        <div className={`flex justify-center gap-6 ${active ? "" : "invisible"}`}>
+        <div className="flex items-center justify-center gap-5">
+          {undoButton}
           <button
             type="button"
             aria-label={t("pass")}
             onClick={() => top.current?.fly("pass")}
-            className="h-16 w-16 cursor-pointer rounded-full border-[1.5px] border-border-2 bg-white text-[24px] leading-none text-ink"
+            className={`h-16 w-16 cursor-pointer rounded-full border-[1.5px] border-border-2 bg-white text-[24px] leading-none text-ink ${active ? "" : "invisible"}`}
           >
             ×
           </button>
@@ -126,10 +152,12 @@ export function SwipeDeck({ cards, state, invite, hint, paused, onSwipe, onOpen,
             type="button"
             aria-label={t("keep")}
             onClick={() => top.current?.fly("keep")}
-            className="h-16 w-16 cursor-pointer rounded-full border-0 bg-ink text-[26px] leading-none text-heart-light"
+            className={`h-16 w-16 cursor-pointer rounded-full border-0 bg-ink text-[26px] leading-none text-heart-light ${active ? "" : "invisible"}`}
           >
             ♥
           </button>
+          {/* Équilibre le bouton ↺ pour garder × et ♥ centrés. */}
+          <span aria-hidden className="h-12 w-12" />
         </div>
       </div>
     </div>
