@@ -35,7 +35,7 @@ import { disablePush, enablePush, notifPermission, updatePush, type Criteria, ty
 import { matchesShortcut, SHORTCUT_IDS, type ShortcutId } from "@/lib/shortcuts";
 import type { EventItem } from "@/lib/types";
 import { getUrgency, isLastChance, urgencyEnd } from "@/lib/urgency";
-import { addSeen, buildDeck, DECK_MIN, rankRows, recordSwipe, type TasteScores } from "@/lib/taste";
+import { addSeen, orderDeck, rankRows, recordSwipe, type TasteScores } from "@/lib/taste";
 import { venueId } from "@/lib/venue";
 import { Alerts } from "./Alerts";
 import { CategoryRow } from "./CategoryRow";
@@ -50,10 +50,9 @@ import { NotifPrimer } from "./NotifPrimer";
 import { Onboarding } from "./Onboarding";
 import { ProfileFlow } from "./profile/ProfileFlow";
 import { ProfileInvite } from "./profile/ProfileInvite";
-import { QuickMatch } from "./QuickMatch";
-import { QuickMatchTeaser } from "./QuickMatchTeaser";
 import { SearchSheet, type Step } from "./SearchSheet";
 import type { SwipeDir } from "./SwipeCard";
+import { SwipeDeck } from "./SwipeDeck";
 import { ShortcutPills, type ShortcutItem } from "./ShortcutPills";
 import { Toast } from "./ui";
 import { VenuePage } from "./VenuePage";
@@ -61,13 +60,13 @@ import { VenuePage } from "./VenuePage";
 const MapView = dynamic(() => import("./MapView"), { ssr: false });
 
 type Screen = "explore" | "favs" | "alerts";
+type View = "cards" | "list" | "map";
 type NotifPrompt = { seen: boolean; decision: "granted" | "denied" | "later" | null };
 type ProfileUi ={ kind: "invite"; variant: "invite" | "edit" } | { kind: "flow"; editing: boolean };
 type HomeFilter ={ kind: "shortcut"; id: ShortcutId } | { kind: "cat"; id: CategoryId } | { kind: "urgent" };
 const PAGE = 30;
 const ONGOING_PREVIEW = 4;
 const AREA_POLL_MS = 15000;
-const QUICK_MATCH = process.env.NEXT_PUBLIC_QUICK_MATCH === "1";
 type BeforeInstallPrompt = Event & { prompt: () => Promise<void> };
 
 export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "compact" }) {
@@ -85,9 +84,12 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
   // Goûts appris (null = pas encore initialisés : on part des favoris existants).
   const [taste, setTaste, tasteReady] = useStored<TasteScores | null>("tasteScores", null);
   const [seen, setSeen] = useStored<string[]>("quickMatchSeen", []);
-  const [qmPool, setQmPool] = useState<EventItem[] | null>(null);
-  const [qmDeck, setQmDeck] = useState<EventItem[] | null>(null);
-  const qmKeptFav = useRef(false);
+  // Vue Cartes : toutes catégories de la recherche courante (pour découvrir), ordonnées par lib/taste.ts › orderDeck.
+  const [pool, setPool] = useState<EventItem[] | null>(null);
+  const [poolError, setPoolError] = useState(false);
+  const [hintSeen, setHintSeen] = useStored("cardsHintSeen", false);
+  // Invitation au profil en carte : compte à rebours de cartes après le 1er « Garder » (null = pas due).
+  const [inviteIn, setInviteIn] = useState<number | null>(null);
   const [bannerHidden, setBannerHidden] = useStored("bannerHidden", false);
   const [recent, setRecent] = useStored<Area[]>("recentAreas", []);
   const [areaCounts, setAreaCounts] = useStored<Record<string, number>>("areaCounts", {});
@@ -103,7 +105,8 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
   const [screen, setScreen] = useState<Screen>("explore");
   const [search, setSearch] = useState(false);
   const [step, setStep] = useState<Step>("when");
-  const [view, setView] = useState<"list" | "map">("list");
+  // Porte d'entrée : les cartes, à chaque ouverture.
+  const [view, setView] = useState<View>("cards");
   const [tab, setTab] = useState<string>("all");
   // Accueil éditorialisé : sans filtre ; avec un raccourci, une catégorie ou « Dernière chance » : liste par jour filtrée.
   const [filter, setFilter] = useState<HomeFilter | null>(null);
@@ -273,9 +276,8 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
     setTaste(s);
   }, [tasteReady, taste, ready, favs, setTaste]);
 
-  // Quick Match : la recherche courante, toutes catégories (pour découvrir), chargée seulement si le drapeau est actif.
-  const qmKey = useMemo(() => {
-    if (!QUICK_MATCH || !ready || !today || !area) return null;
+  const poolKey = useMemo(() => {
+    if (!ready || !today || !area) return null;
     const p = new URLSearchParams({ city: area.slug, from, to, cats: CATEGORY_IDS.join(",") });
     if (prefs.moments.length) p.set("moments", prefs.moments.join(","));
     if (prefs.geo) {
@@ -285,14 +287,15 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
     return p.toString();
   }, [ready, today, area, from, to, prefs.moments, prefs.geo]);
   useEffect(() => {
-    if (!qmKey) return;
+    if (!poolKey) return;
     const ctrl = new AbortController();
-    fetch(`/api/events?${qmKey}`, { signal: ctrl.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { events: EventItem[] } | null) => setQmPool(d?.events ?? null))
-      .catch(() => {});
+    setPoolError(false);
+    fetch(`/api/events?${poolKey}`, { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((d: { events: EventItem[] }) => setPool(d.events))
+      .catch(() => !ctrl.signal.aborted && setPoolError(true));
     return () => ctrl.abort();
-  }, [qmKey]);
+  }, [poolKey, reload]);
 
   const criteria: Criteria = useMemo(
     () => ({ city: area?.slug ?? "", from, to, cats: prefs.cats, moments: prefs.moments, frequency: alerts.freq, venues: followKeys(follows) }),
@@ -559,29 +562,43 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
     .filter((e) => isLastChance(getUrgency(e)))
     .sort((a, b) => urgencyEnd(a) - urgencyEnd(b))
     .slice(0, 10);
-  // Ordre des rangées : goûts appris (favoris +1, Quick Match), puis catégories les plus fournies.
+  // Ordre des rangées : goûts appris (favoris +1, cartes gardées / passées), puis catégories les plus fournies.
   const rows = rankRows(
     (prefs.cats.length ? prefs.cats : [...CATEGORY_IDS])
       .map((cat) => ({ cat, events: allEvs.filter((e) => e.categories.includes(cat)).sort((a, b) => a.nextAt.localeCompare(b.nextAt)) }))
       .filter((r) => r.events.length),
     tasteOut,
   );
-  const qmAvailable = QUICK_MATCH && qmPool ? buildDeck(qmPool, { favIds: new Set(favIds), seen: new Set(seen) }) : [];
-  const showTeaser = qmAvailable.length >= DECK_MIN;
+  const deck = view === "cards" && pool ? orderDeck(pool, { favIds: new Set(favIds), seen: new Set(seen), scores: tasteOut, prefCats: prefs.cats, limit: 2 }) : [];
+  const deckState = poolError && !pool ? "error" : pool ? "ready" : "loading";
   const onSwipe = (e: EventItem, dir: SwipeDir) => {
     setSeen((s) => addSeen(s, e.id));
     setTaste((s) => recordSwipe(s ?? {}, e.categories, dir));
+    setHintSeen(true);
+    if (inviteIn) setInviteIn(inviteIn - 1);
     if (dir === "keep" && !favs[e.id]) {
       toggleFav(e, true);
-      qmKeptFav.current = true;
+      // 1er favori (ou 3e après « Plus tard ») : l'invitation arrive en carte, 3 cartes plus loin, sans couper le geste.
+      if (inviteIn === null && profileReady && promptReady && shouldInvite(prompt, profile, favIds.length + 1)) setInviteIn(3);
     }
   };
-  // Fermeture : l'invitation au profil, si elle est due, arrive après la série, jamais au milieu.
-  const closeQuickMatch = () => {
-    setQmDeck(null);
-    if (qmKeptFav.current && profileReady && promptReady && shouldInvite(prompt, profile, favIds.length)) setProfileUi({ kind: "invite", variant: "invite" });
-    qmKeptFav.current = false;
+  const inviteLater = () => {
+    setPrompt((p) => deferInvite(p, favIds.length));
+    setInviteIn(null);
   };
+  const inviteStart = () => {
+    setInviteIn(null);
+    setProfileUi({ kind: "flow", editing: false });
+  };
+  const widenToWeek = () => {
+    const wk = shortcutRanges(today).find((r) => r.id === "week")!;
+    setPrefs({ from: wk.from, to: wk.to, moments: [] });
+  };
+  const views: [View, string][] = [
+    ["cards", t("explore.viewCards")],
+    ["list", t("explore.viewList")],
+    ["map", t("explore.viewMap")],
+  ];
   const pillSub = `${range} · ${momTxt || t("moments.allDay")} · ${t("explore.catCount", { n })}`;
   const sourceNames = [...new Set(all.flatMap((e) => e.sources))].map((s) => (t.has(`sources.${s}`) ? t(`sources.${s}`) : s));
   const showBanner = !standalone && !bannerHidden && (ios || !!installEvt);
@@ -676,6 +693,22 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
                   {t("explore.edit")}
                 </span>
               </button>
+              <div role="tablist" aria-label={t("explore.views")} className={`grid grid-cols-3 gap-1 rounded-full bg-sand p-1 ${view === "cards" ? "mb-3" : ""}`}>
+                {views.map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={view === id}
+                    onClick={() => setView(id)}
+                    className={`h-9 cursor-pointer rounded-full border-0 text-[14px] leading-none font-semibold ${
+                      view === id ? "bg-white text-ink shadow-[0_1px_3px_rgba(0,0,0,.12)]" : "bg-transparent text-muted"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               {view === "list" && (
                 <div className="pb-3">
                   <ShortcutPills items={shortcutItems} />
@@ -701,8 +734,30 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
               </div>
             </div>
 
-            {view === "list" ? (
-              <div className="no-scrollbar flex-1 overflow-y-auto px-4 pb-20">
+            {view === "cards" ? (
+              area?.status === "pending" && !deck.length ? (
+                <div className="mx-4 mt-3.5 flex flex-col gap-1 rounded-[14px] bg-accent-soft px-3.5 py-3">
+                  <span className="text-[14px] leading-[1.3] font-semibold text-ink">{t("explore.preparingTitle", { city: area.name })}</span>
+                  <span className="text-[12.5px] leading-[1.4] text-muted">{t("explore.preparingMsg")}</span>
+                </div>
+              ) : (
+                <SwipeDeck
+                  cards={deck}
+                  state={deckState}
+                  invite={inviteIn === 0}
+                  hint={!hintSeen}
+                  paused={!!detail || !!venue || search || !!profileUi || primerOpen}
+                  onSwipe={onSwipe}
+                  onOpen={openDetail}
+                  onRetry={() => setReload((x) => x + 1)}
+                  onWiden={widenToWeek}
+                  onSeeList={() => setView("list")}
+                  onInviteLater={inviteLater}
+                  onInviteStart={inviteStart}
+                />
+              )
+            ) : view === "list" ? (
+              <div className="no-scrollbar flex-1 overflow-y-auto px-4 pb-6">
                 {showBanner && (
                   <div className="mt-3.5 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1 rounded-[14px] bg-sand py-3 pr-1.5 pl-3.5">
                     <div className="flex flex-col gap-0.5">
@@ -751,7 +806,6 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
                     {endingSoon.length >= 2 && (
                       <EndingSoonRow events={endingSoon} isFav={isFav} onOpen={openDetail} onFav={toggleFav} onSeeAll={() => setFilter({ kind: "urgent" })} />
                     )}
-                    {showTeaser && <QuickMatchTeaser count={qmAvailable.length} city={area?.name ?? ""} onPlay={() => setQmDeck(qmAvailable)} />}
                     {rows.map((r) => (
                       <CategoryRow
                         key={r.cat}
@@ -870,14 +924,6 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
                 onFav={toggleFav}
               />
             )}
-
-            <button
-              type="button"
-              onClick={() => setView(view === "list" ? "map" : "list")}
-              className="absolute bottom-4 left-1/2 z-[7] h-11 -translate-x-1/2 cursor-pointer rounded-full border-0 bg-ink px-5 text-[14px] leading-none font-semibold text-white shadow-[0_6px_18px_rgba(0,0,0,.25)]"
-            >
-              {view === "list" ? t("explore.map") : t("explore.list")}
-            </button>
           </div>
         )}
 
@@ -914,18 +960,6 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
             onFreq={(freq) => setAlerts({ ...alerts, freq })}
             onHowTo={() => setSheet(true)}
             onMyData={openMyData}
-          />
-        )}
-
-        {qmDeck && (
-          <QuickMatch
-            deck={qmDeck}
-            canReplay={showTeaser}
-            paused={!!detail || !!venue}
-            onSwipe={onSwipe}
-            onOpen={openDetail}
-            onReplay={() => setQmDeck(qmAvailable)}
-            onClose={closeQuickMatch}
           />
         )}
 
@@ -984,7 +1018,6 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
             onClose={() => area && setSearch(false)}
             onRun={() => {
               setSearch(false);
-              setView("list");
               setTab("all");
             }}
             onGeo={onGeo}
@@ -1022,7 +1055,7 @@ export function ArtwhereApp({ cardVariant = "big" }: { cardVariant?: "big" | "co
         <Toast text={toast} />
       </div>
 
-      {!detail && !venue && !qmDeck && !search && profileUi?.kind !== "flow" && !primerOpen && (
+      {!detail && !venue && !search && profileUi?.kind !== "flow" && !primerOpen && (
         <nav className="grid flex-none grid-cols-3 border-t border-line bg-white px-2 pt-1.5 pb-[max(12px,env(safe-area-inset-bottom))]">
           {tabs.map(([id, name]) => {
             const on = screen === id;

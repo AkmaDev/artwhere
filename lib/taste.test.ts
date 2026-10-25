@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addSeen, buildDeck, isTasteScores, rankRows, recordSwipe, SEEN_MAX } from "./taste";
+import { addSeen, isTasteScores, orderDeck, rankRows, recordSwipe, SEEN_MAX } from "./taste";
 import type { EventItem } from "./types";
 
 const NOW = new Date("2026-10-16T10:00:00Z");
@@ -51,33 +51,54 @@ test("Garder +2, Passer −1, favori +1, bornés entre −10 et +20", () => {
   assert.equal(s.expo, -10);
 });
 
-test("déjà vus : 300 derniers, sans doublon", () => {
+test("déjà vus : les SEEN_MAX derniers, sans doublon", () => {
   let seen: string[] = [];
-  for (let i = 0; i < 310; i++) seen = addSeen(seen, `e${i}`);
-  seen = addSeen(seen, "e309");
+  for (let i = 0; i < SEEN_MAX + 10; i++) seen = addSeen(seen, `e${i}`);
+  seen = addSeen(seen, `e${SEEN_MAX + 9}`);
   assert.equal(seen.length, SEEN_MAX);
   assert.equal(seen[0], "e10");
-  assert.equal(seen.at(-1), "e309");
+  assert.equal(seen.at(-1), `e${SEEN_MAX + 9}`);
 });
 
-test("paquet : exclut favoris, vus, complets ; 3 par catégorie ; sans image en dernier", () => {
+const opts = (over = {}) => ({ favIds: new Set<string>(), seen: new Set<string>(), scores: {}, prefCats: [] as string[], now: NOW, ...over });
+
+test("cartes : exclut favoris, vus, complets et lieux ; sans image en dernier", () => {
   const fav = ev();
   const seen = ev();
   const full = ev({ status: "full" });
-  const concerts = [ev(), ev(), ev(), ev()];
-  const noImg = ev({ categories: ["expo"], imageUrl: null });
-  const theatre = ev({ categories: ["theatre"] });
-  const place = ev({ kind: "place", categories: ["musee"] });
-  const deck = buildDeck([fav, seen, full, ...concerts, noImg, theatre, place], {
-    favIds: new Set([fav.id]),
-    seen: new Set([seen.id]),
-    now: NOW,
-  });
-  const ids = deck.map((e) => e.id);
-  assert.ok(!ids.includes(fav.id) && !ids.includes(seen.id) && !ids.includes(full.id) && !ids.includes(place.id));
-  assert.equal(deck.filter((e) => e.categories[0] === "concert").length, 3);
-  assert.equal(ids.at(-1), noImg.id);
-  assert.equal(deck.length, 5);
+  const place = ev({ kind: "place" });
+  const noImg = ev({ imageUrl: null });
+  const ok = ev();
+  const deck = orderDeck([noImg, fav, seen, full, place, ok], opts({ favIds: new Set([fav.id]), seen: new Set([seen.id]) }));
+  assert.deepEqual(deck.map((e) => e.id), [ok.id, noImg.id]);
+});
+
+test("cartes : goûts d'abord, une découverte en 5e position", () => {
+  const liked = Array.from({ length: 6 }, (_, i) => ev({ categories: [i % 2 ? "concert" : "danse"] }));
+  const other = ev({ categories: ["expo"] });
+  const deck = orderDeck([other, ...liked], opts({ prefCats: ["concert", "danse"] }));
+  assert.equal(deck.length, 7);
+  assert.equal(deck[4].id, other.id);
+  assert.ok(deck.slice(0, 4).every((e) => e.id !== other.id));
+});
+
+test("cartes : le score de goût passe devant la discipline choisie", () => {
+  const danse = ev({ categories: ["danse"] });
+  const concert = ev({ categories: ["concert"] });
+  const deck = orderDeck([danse, concert], opts({ prefCats: ["danse"], scores: { concert: 6 } }));
+  assert.equal(deck[0].id, concert.id);
+});
+
+test("cartes : jamais plus de 2 d'affilée de la même catégorie", () => {
+  const concerts = Array.from({ length: 5 }, () => ev({ categories: ["concert"] }));
+  const danse = ev({ categories: ["danse"] });
+  const deck = orderDeck([...concerts, danse], opts({ prefCats: ["concert", "danse"], scores: { concert: 5 } }));
+  assert.equal(deck[2].id, danse.id);
+});
+
+test("cartes : limit borne le calcul", () => {
+  const all = Array.from({ length: 8 }, () => ev());
+  assert.equal(orderDeck(all, opts({ limit: 2 })).length, 2);
 });
 
 test("rangées : score de goût puis nombre d'événements", () => {

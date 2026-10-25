@@ -102,7 +102,7 @@ export function SwipeCard({ e, onDecide, onTap, ref }: Props) {
       }}
       className="absolute inset-0 flex cursor-grab touch-pan-y flex-col overflow-hidden rounded-[14px] border border-border bg-white shadow-[0_8px_28px_rgba(0,0,0,.18)] select-none motion-safe:animate-[qm-rise_200ms_ease-out]"
     >
-      <div className="relative h-[320px] max-h-[55%] flex-none">
+      <div className="relative min-h-[180px] flex-1">
         <EventImage src={e.imageUrl} alt="" className="pointer-events-none h-full w-full" />
         <span
           ref={keep}
@@ -121,7 +121,7 @@ export function SwipeCard({ e, onDecide, onTap, ref }: Props) {
           {t("pass")}
         </span>
       </div>
-      <div className="flex min-h-0 flex-col gap-1.5 px-4 pt-3.5 pb-4">
+      <div className="flex flex-none flex-col gap-1.5 px-4 pt-3.5 pb-4">
         <div className="flex flex-wrap gap-1.5">
           {e.categories.slice(0, 2).map((c) => (
             <span key={c} className="flex h-[26px] items-center rounded-[7px] bg-sand px-[9px] text-[12px] leading-none font-medium">
