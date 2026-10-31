@@ -22,6 +22,7 @@ interface OsmElement {
   tags?: Record<string, string>;
 }
 
+const NOT_CULTURAL = /[ée]changeur|carrefour|rond[- ]point|office de tourisme|sign ?post/i;
 const GENERIC_NAMES = /^(monument|mus[ée]e|museum|memorial|m[ée]morial|statue|th[ée][aâ]tre|theatre|cin[ée]ma|cinema|galerie|gallery|ruines?|ruins?|fort|place)$/i;
 
 function categoriesFor(t: Record<string, string>): CategoryId[] {
@@ -43,7 +44,8 @@ const CULTURAL_CENTRE = "Institut fran|Alliance fran|Goethe|Instituto Cervantes|
 function queries(c: CityConfig): string[] {
   const a = `(around:${Math.round(c.radiusKm * 1000)},${c.lat},${c.lng})`;
   // Second cercle : sites notables (fiche Wikidata) à distance d'excursion (Ouidah, Porto-Novo depuis Cotonou…).
-  const x = `(around:${EXCURSION_KM * 1000},${c.lat},${c.lng})`;
+  // Limité au pays de la zone : un cercle de 80 km déborde sinon des frontières (Badagry, Nigeria, depuis Cotonou).
+  const x = `(area.pays)(around:${EXCURSION_KM * 1000},${c.lat},${c.lng})`;
   return [
     `[out:json][timeout:90];
 (
@@ -58,6 +60,7 @@ function queries(c: CityConfig): string[] {
 );
 out tags center;`,
     `[out:json][timeout:90];
+area["ISO3166-1"="${c.country}"]->.pays;
 (
   nwr["tourism"~"^(museum|gallery|attraction)$"]["wikidata"]${x};
   nwr["historic"]["wikidata"]${x};
@@ -166,7 +169,7 @@ export const osmPlaces: Connector = {
         const lat = el.lat ?? el.center?.lat;
         const lng = el.lon ?? el.center?.lon;
         const categories = categoriesFor(t);
-        if (!name || GENERIC_NAMES.test(name) || lat == null || lng == null || !categories.length) return null;
+        if (!name || GENERIC_NAMES.test(name) || NOT_CULTURAL.test(name) || lat == null || lng == null || !categories.length) return null;
         // Les lieux documentés (Wikidata, site, horaires) passent en premier quand il faut limiter.
         const score = (t.wikidata ? 4 : 0) + (t.website || t["contact:website"] ? 2 : 0) + (t.opening_hours ? 1 : 0) + (t.tourism ? 1 : 0);
         return { el, t, name, lat, lng, categories, score };
