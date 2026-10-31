@@ -97,7 +97,7 @@ export class Store {
 
     const { data: ex, error: exErr } = await this.sb
       .from("events")
-      .select("id, categories, price_min, price_max, title, description, image_url, hours_text, duration_text, venue_name, address, location, ticket_url, official_url, occurrences")
+      .select("id, status_lock, categories, price_min, price_max, title, description, image_url, hours_text, duration_text, venue_name, address, location, ticket_url, official_url, occurrences")
       .eq("id", eventId)
       .single<Existing>();
     if (exErr) throw exErr;
@@ -135,7 +135,8 @@ export class Store {
         categories: [...new Set([...ex.categories, ...n.categories])],
         price_min: mins.length ? Math.min(...mins) : null,
         price_max: maxs.length ? Math.max(...maxs) : null,
-        status,
+        // Correction manuelle (migration 0008) : prioritaire sur les sources.
+        status: ex.status_lock ?? status,
         last_checked_at: new Date().toISOString(),
         last_updated_at: new Date().toISOString(),
       })

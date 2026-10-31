@@ -182,23 +182,23 @@ export function EventDetail({ e, isNew, isFav, onClose, onFav, flash, venueUpcom
               t("source"),
               <span className="flex flex-col gap-0.5 text-[14px] leading-[1.45]">
                 <span className="text-ink">{sourceNames.join(" + ")}</span>
-                <span className="text-muted">{t("verified", { when: fmtRelative(e.lastCheckedAt, locale) })}</span>
+                <span className="text-muted">{isPlace ? t("placeUnverified") : t("verified", { when: fmtRelative(e.lastCheckedAt, locale) })}</span>
               </span>,
             )}
           </div>
           {!isPlace && e.venueName && (
             <VenueBlock name={e.venueName} upcoming={venueUpcoming} onOpen={onOpenVenue} following={venueFollowing} onFollow={onFollowVenue} />
           )}
-          <p className={`m-0 text-[12px] leading-normal text-subtle ${isPlace ? "hidden" : ""}`}>
-            {t("relay")}
+          <p className={`m-0 text-[12px] leading-normal text-subtle ${isPlace && !CONTACT ? "hidden" : ""}`}>
+            {!isPlace && t("relay")}
             {CONTACT && (
               <>
-                {" "}
+                {!isPlace && " "}
                 <a
                   href={`mailto:${CONTACT}?subject=${encodeURIComponent(t("reportSubject", { title: e.title, id: e.id }))}`}
                   className="text-subtle underline"
                 >
-                  {t("report")}
+                  {isPlace ? t("reportPlace") : t("report")}
                 </a>
               </>
             )}
