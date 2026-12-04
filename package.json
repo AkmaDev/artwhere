@@ -11,9 +11,11 @@
     "test": "tsx --test \"lib/**/*.test.ts\"",
     "ingest": "tsx ingest/run.ts",
     "notify:daily": "tsx ingest/notify.ts --daily",
-    "vapid": "web-push generate-vapid-keys"
+    "vapid": "web-push generate-vapid-keys",
+    "decouverte": "tsx ingest/decouverte.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@photostructure/tz-lookup": "^11.7.0",
     "@supabase/supabase-js": "^2.117.2",
     "country-to-currency": "^3.0.1",
@@ -23,7 +25,8 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "server-only": "^0.0.1",
-    "web-push": "^3.6.7"
+    "web-push": "^3.6.7",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",

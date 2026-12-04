@@ -45,6 +45,8 @@ export interface CityConfig {
 
 export interface Connector {
   id: string;
+  /** Lecture incrémentale (seulement les nouveautés) : ce qui n'est pas renvoyé n'a pas disparu, rien n'est retiré. */
+  incremental?: boolean;
   /** Renvoie null si le connecteur n'est pas utilisable (clé manquante, ville non couverte). */
   fetch(city: CityConfig, log: (msg: string) => void): Promise<NormalizedEvent[] | null>;
 }

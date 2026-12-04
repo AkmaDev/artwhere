@@ -40,6 +40,16 @@ export function zonedDayStart(day: string, tz: string): Date {
   return new Date(guess - tzOffsetMs(first, tz));
 }
 
+/** Heure locale « YYYY-MM-DDTHH:MM » d'un fuseau -> instant ISO (UTC). */
+export function zonedDateTime(local: string, tz: string): string {
+  const [day, time = "00:00"] = local.split("T");
+  const [y, mo, d] = day.split("-").map(Number);
+  const [h, mi] = time.split(":").map(Number);
+  const guess = Date.UTC(y, mo - 1, d, h, mi);
+  const first = guess - tzOffsetMs(guess, tz);
+  return new Date(guess - tzOffsetMs(first, tz)).toISOString();
+}
+
 export function zonedDayEnd(day: string, tz: string): Date {
   return new Date(zonedDayStart(addDays(day, 1), tz).getTime() - 1);
 }

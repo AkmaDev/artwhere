@@ -93,14 +93,14 @@ async function runConnector(store: Store | null, city: CityConfig, conn: Connect
   log(`nouveaux=${counts.new} mis à jour=${counts.updated} fusionnés (doublons)=${counts.merged} erreurs=${counts.error}`);
 
   // Collecte jugée complète si elle ramène au moins la moitié de ce qu'on connaissait déjà.
-  const complete = counts.error === 0 && events.length >= known * 0.5;
+  const complete = counts.error === 0 && events.length >= known * 0.5 && !conn.incremental;
   if (complete) {
     const retired = await store.retireMissing(conn.id, city.slug, runStart);
     if (retired) log(`${retired} disparus de la source masqués`);
-  } else if (counts.error === 0) {
+  } else if (counts.error === 0 && !conn.incremental) {
     log(`collecte partielle (${events.length} contre ${known} connus) : rien n'est retiré, nouvel essai au prochain passage`);
   }
-  return complete ? "complete" : "partial";
+  return complete || (conn.incremental && counts.error === 0) ? "complete" : "partial";
 }
 
 async function main() {
