@@ -145,7 +145,7 @@ export const facebook: Connector & { incremental: true } = {
         cache_control: { type: "ephemeral" },
         output_config: { effort: "low", format: zodOutputFormat(Extract) },
         system: SYSTEM,
-        messages: [{ role: "user", content: `Page : ${page?.name ?? post.pageName}\nVille : ${city.name}\nPubliée le : ${post.time}\n\n${post.text.slice(0, 5000)}` }],
+        messages: [{ role: "user", content: `Page : ${page?.name ?? post.pageName}\nVille : ${city.name}\nPubliée le : ${post.time}\n\n${post.text.slice(0, 5000).toWellFormed()}` }],
       });
       for (const it of msg.stop_reason === "refusal" ? [] : (msg.parsed_output?.events ?? [])) {
         const n = fbItemToEvent(it, post, page?.name ?? post.pageName ?? "Facebook", city);
