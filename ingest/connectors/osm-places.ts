@@ -81,8 +81,10 @@ async function overpass(q: string, log: (m: string) => void): Promise<OsmElement
         signal: AbortSignal.timeout(200_000),
       });
       const text = await res.text();
-      if (res.ok && text.startsWith("{")) return (JSON.parse(text) as { elements: OsmElement[] }).elements;
-      log(`${new URL(url).host} : réponse ${res.status}, miroir suivant`);
+      // Un serveur saturé peut répondre 200 avec une « remarque » d'erreur et sans liste d'éléments : on passe au miroir suivant.
+      const body = res.ok && text.startsWith("{") ? (JSON.parse(text) as { elements?: OsmElement[]; remark?: string }) : null;
+      if (body && Array.isArray(body.elements) && !/error|timed out/i.test(body.remark ?? "")) return body.elements;
+      log(`${new URL(url).host} : réponse ${res.status}${body?.remark ? ` (${body.remark.slice(0, 80)})` : ""}, miroir suivant`);
     } catch (e) {
       log(`${new URL(url).host} : ${(e as Error).message}, miroir suivant`);
     }

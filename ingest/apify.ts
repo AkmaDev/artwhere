@@ -21,25 +21,33 @@ async function call(path: string, init: RequestInit = {}): Promise<Record<string
 
 export const hasApify = () => !!process.env.APIFY_TOKEN;
 
-/** Dépense Apify du mois en cours (dollars) et plafond artwhere. null si l'API ne la donne pas. */
-export async function monthlyUsage(): Promise<number | null> {
-  const r = (await call("/users/me/limits")).data as { current?: { monthlyUsageUsd?: number } } | undefined;
-  return typeof r?.current?.monthlyUsageUsd === "number" ? r.current.monthlyUsageUsd : null;
+/** Dépense Apify du mois en cours et limite du compte (dollars). null si l'API ne les donne pas. */
+export async function monthlyUsage(): Promise<{ used: number; accountMax: number | null } | null> {
+  const r = (await call("/users/me/limits")).data as
+    | { current?: { monthlyUsageUsd?: number }; limits?: { maxMonthlyUsageUsd?: number } }
+    | undefined;
+  if (typeof r?.current?.monthlyUsageUsd !== "number") return null;
+  const accountMax = typeof r.limits?.maxMonthlyUsageUsd === "number" ? r.limits.maxMonthlyUsageUsd : null;
+  return { used: r.current.monthlyUsageUsd, accountMax };
 }
 
 /** Le plafond mensuel est-il atteint ? Écrit la raison dans le journal. */
 export async function overBudget(log: (m: string) => void): Promise<boolean> {
-  const max = Number(process.env.APIFY_MONTHLY_MAX_USD ?? 10);
-  const used = await monthlyUsage().catch((e) => {
+  const cap = Number(process.env.APIFY_MONTHLY_MAX_USD ?? 10);
+  const usage = await monthlyUsage().catch((e) => {
     log(`apify : dépense du mois illisible (${(e as Error).message})`);
     return null;
   });
-  if (used === null) {
+  if (usage === null) {
     log("apify : dépense du mois inconnue, collecte Apify sautée par prudence");
     return true;
   }
-  log(`apify : ${used.toFixed(2)} $ dépensés ce mois, plafond ${max} $`);
-  return used >= max;
+  // Plafond effectif : le plus bas entre le nôtre et la limite du compte Apify (5 $ en forfait gratuit),
+  // avec 0,20 $ de marge : au-delà de sa limite, Apify refuse toute exécution (403).
+  const max = Math.min(cap, usage.accountMax ?? cap);
+  const over = usage.used >= max - 0.2;
+  log(`apify : ${usage.used.toFixed(2)} $ dépensés ce mois, plafond ${max} $${over ? " : atteint, sources Apify sautées" : ""}`);
+  return over;
 }
 
 export interface ActorRun<T> {

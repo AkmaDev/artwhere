@@ -125,7 +125,8 @@ async function main() {
       placesOk = true;
       for (const conn of PLACE_CONNECTORS.filter((c) => !args.source || c.id === args.source)) {
         const r = await runConnector(store, area, conn);
-        if (r === "failed") failures++;
+        // Lieux : les serveurs Overpass publics sont souvent saturés. Un échec est retenté au passage suivant
+        // (la date de collecte des lieux n'avance pas) sans faire échouer toute la collecte des événements.
         if (r !== "complete") placesOk = false;
       }
     }
