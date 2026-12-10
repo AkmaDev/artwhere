@@ -84,7 +84,9 @@ async function overpass(q: string, log: (m: string) => void): Promise<OsmElement
       // Un serveur saturé peut répondre 200 avec une « remarque » d'erreur et sans liste d'éléments : on passe au miroir suivant.
       const body = res.ok && text.startsWith("{") ? (JSON.parse(text) as { elements?: OsmElement[]; remark?: string }) : null;
       if (body && Array.isArray(body.elements) && !/error|timed out/i.test(body.remark ?? "")) return body.elements;
-      log(`${new URL(url).host} : réponse ${res.status}${body?.remark ? ` (${body.remark.slice(0, 80)})` : ""}, miroir suivant`);
+      // Les erreurs Overpass arrivent souvent en page HTML avec un statut 200 : on en garde le message pour le journal.
+      const reason = body?.remark ?? text.match(/<strong[^>]*>Error<\/strong>:\s*([^<]+)/)?.[1] ?? (body ? "" : text.slice(0, 80));
+      log(`${new URL(url).host} : réponse ${res.status}${reason ? ` (${reason.trim().slice(0, 120)})` : ""}, miroir suivant`);
     } catch (e) {
       log(`${new URL(url).host} : ${(e as Error).message}, miroir suivant`);
     }
